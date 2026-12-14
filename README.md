@@ -51,7 +51,7 @@
 .my-button { --lg-radius: 999px; }   /* 胶囊 */
 ```
 
-### 第 3 步：初始化
+### 第 3 步：初始化（默认即 iOS 26 通透模式）
 
 ```html
 <script>
@@ -59,10 +59,36 @@
 </script>
 ```
 
-完事。🎉 想要更省事，连这一行 JS 都能省：
+完事。🎉 想要更省事，连这一行 JS 都能省（**一键接入**）：
 
 ```html
 <script src="liquid-glass.js" data-auto data-text="h1,h2,p"></script>
+```
+
+### 三种风格模式 & 自定义模糊
+
+内置三种玻璃风格（通过 `style` 切换，默认就是第一种 `clear`）：
+
+| 模式 | 适用场景 | 默认模糊 (`blur`) | JS 接入写法 | 一键接入写法 (`data-auto`) |
+|---|---|---|---|---|
+| **`clear`**（默认） | **iOS 26 通透模式**：适合无复杂元素遮挡、照片/光斑背景，折射最通透 | `0` | `LiquidGlass.init({ style: 'clear', text: 'h1,h2,p' })` | `<script src="liquid-glass.js" data-auto data-style="clear" data-text="h1,h2,p"></script>` |
+| **`regular`** | **iOS 26 常规模式**：适合玻璃覆盖在文字/元素之上，带轻微光学磨砂与内部微缩，保证可读性 | `2.5` | `LiquidGlass.init({ style: 'regular', text: 'h1,h2,p' })` | `<script src="liquid-glass.js" data-auto data-style="regular" data-text="h1,h2,p"></script>` |
+| **`legacy`** | **旧版经典模式（v1.0）**：保留最初版本的强折射算法与多层内阴影 | `0` | `LiquidGlass.init({ style: 'legacy', text: 'h1,h2,p' })` | `<script src="liquid-glass.js" data-auto data-style="legacy" data-text="h1,h2,p"></script>` |
+
+**自定义模糊参数（`blur`）**：任意模式下都可以传 `blur`（单位像素，`0` = 完全不模糊，建议 `0 ~ 8`）覆盖默认模糊效果：
+
+```html
+<!-- JS 写法：比如通透模式加一点点 1.5px 柔光，或常规模式调到 4px 更柔和 -->
+<script>
+  const lg = LiquidGlass.init({ style: 'regular', blur: 4, text: 'h1,h2,p' })
+  // 运行时也可以随时改：
+  // lg.setBlur(1.5)
+  // lg.setStyle('clear')         // 切回通透模式（自动恢复 blur=0）
+  // lg.setStyle('regular', 3.5)  // 切到常规模式并指定 blur=3.5
+</script>
+
+<!-- 一键接入写法 -->
+<script src="liquid-glass.js" data-auto data-style="regular" data-blur="4" data-text="h1,h2,p"></script>
 ```
 
 ---
@@ -124,7 +150,11 @@
 | `glass` | `'.liquid-glass'` | 哪些元素变成玻璃（任意 CSS 选择器，可逗号分隔多个） |
 | `text` | `''` | **玻璃背后**需要被折射的页面文字，如 `'h1,h2,p,li'`。不写则页面文字不参与折射 |
 | `background` | `'blobs'` | 背景。`'blobs'` 默认网格 + 光斑；图片地址；`'#0b1020'` 纯色；`{draw(ctx,w,h){}}` 自己画。详见[第 6 节](#6-换背景) |
-| `strength` | `90` | 折射强度（像素），0 ~ 160 比较合适 |
+| `style` | `'clear'` | 玻璃风格：`'clear'` iOS 26 通透模式（默认，模糊 0）· `'regular'` iOS 26 常规模式（有元素遮挡，默认模糊 2.5）· `'legacy'` 旧版经典算法 |
+| `blur` | `null` | 自定义模糊程度（像素，`0` 为完全不模糊，建议 `0 ~ 8`）。不填时自动跟随 `style`（`clear`=0、`regular`=2.5、`legacy`=0） |
+| `strength` | `90` | 折射强度（0 ~ 160 比较合适） |
+| `dispersion` | `0.04` | 物理 RGB 色散强度（蓝光折射率 > 红光，`0` 关闭） |
+| `lightAngle` | `-135` | 边缘高光光源角度（度，`-135` 为左上方主光 + 右下方内反射） |
 | `mode` | `'lens'` | `'lens'` 折射（最好看）· `'frost'` 磨砂（更省性能）· `'ripple'` 水波 |
 | `vignette` | `0.45` | 自定义背景图四角压暗程度，`0` 不压暗 |
 | `maxGlass` | `12` | 同屏最多几块玻璃，上限 32 |
@@ -135,7 +165,7 @@
 | `forceFallback` | `false` | 调试用：强制走 CSS 降级，看看降级效果 |
 | `onPaint` | `null` | 高级：`function(ctx, layer, {dpr})`，往文字层再画点自己的东西 |
 
-`<script data-auto>` 支持的 data 属性：`data-glass`、`data-text`、`data-background`、`data-strength`、`data-mode`、`data-vignette`、`data-live-text`。
+`<script data-auto>` 支持的 data 属性：`data-glass`、`data-text`、`data-background`、`data-style`、`data-blur`、`data-strength`、`data-dispersion`、`data-light-angle`、`data-mode`、`data-vignette`、`data-live-text`。
 
 ---
 
@@ -210,7 +240,13 @@ const lg = LiquidGlass.init(options)
 | 方法 / 属性 | 说明 |
 |---|---|
 | `lg.renderer` | 当前渲染器：`'webgl'` 或 `'css'`（降级了就是 `'css'`） |
+| `lg.style` | 当前风格模式：`'clear'` \| `'regular'` \| `'legacy'` |
+| `lg.blur` | 当前模糊半径（像素） |
+| `lg.setStyle(s, blur?)` | 切换风格模式（`'clear'` \| `'regular'` \| `'legacy'`），可选同时指定模糊值 |
+| `lg.setBlur(n)` | 实时修改模糊程度（像素，`0` = 无模糊） |
 | `lg.setStrength(n)` | 改折射强度 |
+| `lg.setDispersion(n)` | 改色散强度（`0` = 关闭） |
+| `lg.setLightAngle(deg)` | 改边缘高光光源角度（度） |
 | `lg.setMode('lens' \| 'frost' \| 'ripple')` | 切换效果 |
 | `lg.setBackground(bg)` | 切换背景，参数同 `background` 选项 |
 | `lg.refresh()` | 手动重新扫描元素并重绘文字（一般不需要，见下） |
@@ -345,6 +381,13 @@ WebGL 方案里，**被折射的只有「背景」和「列在 `text` 里的文�
 - 渐变文字、`text-shadow`、`-webkit-text-stroke` 等特殊文字效果在 canvas 里不会绘制。
 - 高光为白色叠加，浅色/纯白背景上效果会弱。
 - CSS 降级在非 Chromium 浏览器上没有边缘折射，只有毛玻璃。
+
+---
+
+## 贡献者
+
+- **总设计师**：秋名山（[@qmsdh](https://github.com/qmsdh)）
+- **iOS 26 液态玻璃新思路与光学模型**：iLyktop（[@iLyktop](https://github.com/iLyktop)）
 
 ---
 

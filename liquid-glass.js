@@ -13,17 +13,23 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict'
 
-  const VERSION = '1.0.0'
+  const VERSION = '1.1.0'
   const SVG_NS = 'http://www.w3.org/2000/svg'
   const MODES = { lens: 2, frost: 0, ripple: 1 }          // 折射（默认）/ 磨砂 / 水波
+  const STYLES = { clear: 0, regular: 1, legacy: 2 }      // clear(iOS通透无模糊) / regular(iOS常规磨砂微缩) / legacy(旧版经典)
+  const STYLE_BLUR = { clear: 0, regular: 2.5, legacy: 0 }
   const SKIP = 'button,textarea,select,option,[data-lg-dom]' // 玻璃里这些元素的文字留给 DOM 自己画
 
   const DEFAULTS = {
     glass: '.liquid-glass',     // 哪些元素要变成玻璃（CSS 选择器）
     text: '',                  // 玻璃“背后”需要被折射的页面文字，如 'h1,h2,p'
     background: 'blobs',       // 背景：'blobs' | 图片地址 | '#颜色' | {image|color|draw} | <img>/<canvas>
-    strength: 90,              // 折射强度（像素，0~160 比较合适）
+    style: 'clear',            // 'clear' iOS26通透(默认,模糊0) | 'regular' iOS26常规(有遮挡,模糊2.5) | 'legacy' 旧版算法
+    strength: 90,              // 折射强度（0~160 比较合适）
     mode: 'lens',              // 'lens' 折射 | 'frost' 磨砂 | 'ripple' 水波
+    blur: null,                // 自定义模糊程度（像素）；null 时跟随 style（clear=0, regular=2.5, legacy=0）
+    dispersion: 0.04,          // 物理色散强度（蓝光折射 > 红光，0 = 关闭）
+    lightAngle: -135,          // 边缘高光光源角度（度，-135 = 左上方主光 + 右下方内反射）
     vignette: 0.45,            // 背景图四角压暗程度，0 = 不压暗
     maxGlass: 12,              // 同屏最多几块玻璃（最大 32）
     maxDpr: 2,                 // 渲染分辨率上限，卡的话改成 1
@@ -81,16 +87,35 @@ precision highp float;
 precision mediump float;
 #endif
 #define MAX ${MAX}
-uniform vec2 uRes;uniform float uDpr,uStrength,uBgOn,uVig;uniform int uMode,uCount;uniform vec3 uPhase;
+uniform vec2 uRes;uniform float uDpr,uStrength,uBgOn,uVig,uBlur,uDisp;
+uniform int uMode,uStyle,uCount;uniform vec3 uPhase;
+uniform vec2 uLightDir;
 uniform sampler2D uPage,uGlassTx,uBgTex;
 uniform vec4 uRect[MAX];uniform vec4 uInfo[MAX];
 uniform vec2 uBgScale,uBgOff;
-float sdb(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return min(max(q.x,q.y),0.)+length(max(q,0.))-r;}
-float ph(float z){return 1./(1.+exp(-1.702*z));}
+/* iOS 连续曲率超椭圆（Squircle, L4）与旧版圆角矩形（uStyle==2） */
+float sdb(vec2 p,vec2 b,float r){
+ vec2 q=abs(p)-b+r;
+ if(uStyle==2)return min(max(q.x,q.y),0.)+length(max(q,0.))-r;
+ if(q.x>0.&&q.y>0.){vec2 v2=q*q;return sqrt(sqrt(v2.x*v2.x+v2.y*v2.y))-r;}
+ return max(q.x,q.y)-r;}
+vec2 sdn(vec2 p,vec2 b,float r){
+ vec2 q=abs(p)-b+r;
+ if(uStyle==2)return (q.x>0.||q.y>0.)?sign(p)*normalize(max(q,0.)+1e-6):(q.x>q.y?vec2(sign(p.x),0.):vec2(0.,sign(p.y)));
+ if(q.x>0.&&q.y>0.){vec2 g=q*q*q;return sign(p)*normalize(g+1e-6);}
+ return q.x>q.y?vec2(sign(p.x),0.):vec2(0.,sign(p.y));}
+float ph(float z){return 1./(1.+exp(-1.702*clamp(z,-12.,12.)));}
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+1.),f.x),f.y);}
 vec3 sat(vec3 c,float s){return clamp(mix(vec3(dot(c,vec3(.213,.715,.072))),c,s),0.,1.);}
 float ins(vec2 q,vec2 h,float rd,vec2 o,float sp,float sg,float al){return al*ph(sdb(q-o,h-1.-sp,max(rd-1.-sp,0.))/sg);}
+/* 斯涅尔折射位移：slope>0 为凸面向内弯折，slope<0 为凹面向外弯折 */
+float snell(float slope,float h,float ior){
+ float inv=inversesqrt(1.+slope*slope);
+ float s1=slope*inv,c1=inv;
+ float s2=clamp(s1/ior,-.98,.98),c2=sqrt(max(1.-s2*s2,1e-4));
+ float tanD=(s1*c2-c1*s2)/max(c1*c2+s1*s2,1e-4);
+ return h*tanD;}
 /* 背景：自定义图片/颜色 或 默认的网格 + 三个漂浮光斑 */
 vec3 bg(vec2 c){
  vec2 W=uRes/uDpr;
@@ -105,29 +130,80 @@ vec3 bg(vec2 c){
 /* 场景 = 背景 + 页面文字 + （可选）其他玻璃里的文字 */
 vec3 sc(vec2 c,bool g){vec3 o=bg(c);vec4 t=texture2D(uPage,c*uDpr/uRes);o=o*(1.-t.a)+t.rgb;
  if(g){t=texture2D(uGlassTx,c*uDpr/uRes);o=o*(1.-t.a)+t.rgb;}return o;}
-vec3 blur(vec2 c,float s,bool g){vec3 a=vec3(0.);
+vec3 blur16(vec2 c,float s,bool g){vec3 a=vec3(0.);
  for(int i=0;i<16;i++){float f=float(i)+.5,r=s*1.6*sqrt(f/16.),t=f*2.4;a+=sc(c+r*vec2(cos(t),sin(t)),g);}return a/16.;}
+vec3 blur8(vec2 c,float s,bool g){
+ if(s<=.15)return sc(c,g);
+ vec3 a=vec3(0.);
+ for(int i=0;i<8;i++){float f=float(i)+.5,r=s*sqrt(f/8.),t=f*2.39996;a+=sc(c+r*vec2(cos(t),sin(t)),g);}
+ return a/8.;}
 vec3 shade(vec4 rc,vec4 inf,bool tp,vec2 c){
  vec2 h=rc.zw*.5,q=c-rc.xy-h;float rd=min(inf.x,min(h.x,h.y)),sd=sdb(q,h,rd);
- vec2 a=abs(q)-h+rd;
- vec2 n=(a.x>0.||a.y>0.)?sign(q)*normalize(max(a,0.)):(a.x>a.y?vec2(sign(q.x),0.):vec2(0.,sign(q.y)));
+ vec2 n=sdn(q,h,rd);
+ if(uStyle==2&&uMode==2){
+  /* 旧版算法（v1.0.0 经典强折射，仍支持自定义 uBlur） */
+  float bz0=max(10.,min(rd*1.1,min(rc.z,rc.w)/2.2)),u0=clamp(-sd/bz0,0.,1.),mg=1.-sqrt(1.-(1.-u0)*(1.-u0));
+  vec2 o=-n*mg*uStrength*.498;
+  vec3 col=vec3(blur8(c+o*1.02,uBlur,tp).r,blur8(c+o,uBlur,tp).g,blur8(c+o*.98,uBlur,tp).b);
+  col=min(sat(col,1.6)*1.1,1.);
+  vec2 l=q+h;
+  float A=1.-(1.-.28*(1.-clamp(length(l-inf.yz)/156.,0.,1.)))*(1.-.22*(1.-clamp(length((l-vec2(h.x,0.))/(rc.zw*vec2(1.3,.7)))/.45,0.,1.)));
+  float t=smoothstep(-.05,.05,abs(n.y)-abs(n.x));
+  A=1.-(1.-A)*(1.-mix(.14,n.y<0.?.7:.04,t)*clamp((sd+1.)*uDpr+.5,0.,1.));
+  float ip=clamp((-1.-sd)*uDpr+.5,0.,1.);
+  A=1.-(1.-A)*(1.-ip*ins(q,h,rd,vec2(1.),0.,.5,.55))*(1.-ip*ins(q,h,rd,vec2(-1.),0.,.5,.12))
+    *(1.-ip*ins(q,h,rd,vec2(0.,10.),-8.,9.,.35))*(1.-ip*ins(q,h,rd,vec2(0.,-8.),-8.,8.,.18));
+  return mix(col,vec3(1.),A);
+ }
+ float bz=max(10.,min(rd*1.05,min(rc.z,rc.w)/2.3));
+ float u=clamp(-sd/bz,0.,1.),t1=1.-u,t2=t1*t1,t4=t2*t2;
+ float hc=sqrt(sqrt(max(1.-t4,1e-5)));
+ float slope=min((t2*t1)/max(hc*hc*hc,.08),5.);
  vec3 col;
- if(uMode==0)col=sat(blur(c,24.,tp),1.8);
- else if(uMode==1){vec2 l=(c-rc.xy)*vec2(.005,.01);col=sat(blur(c+15.*(vec2(vn(l+3.),vn(l+9.))-.5),4.,tp),1.6);}
+ if(uMode==0)col=sat(blur16(c,24.,tp),1.75);
+ else if(uMode==1){vec2 l=(c-rc.xy)*vec2(.005,.01);col=sat(blur16(c+15.*(vec2(vn(l+3.),vn(l+9.))-.5),4.,tp),1.55);}
  else{
-  float bz=max(10.,min(rd*1.1,min(rc.z,rc.w)/2.2)),u=clamp(-sd/bz,0.,1.),mg=1.-sqrt(1.-(1.-u)*(1.-u));
-  vec2 o=-n*mg*uStrength*.498;                 /* 凸透镜剖面：边缘最强，向内取样 */
-  col=vec3(sc(c+o*1.02,tp).r,sc(c+o,tp).g,sc(c+o*.98,tp).b);   /* RGB 色散 */
-  col=min(sat(col,1.6)*1.1,1.);}
- /* 质感层：鼠标高光 + 顶部高光 + 1px 渐变边框 + 四层内阴影 */
+  float str=uStrength/90.;
+  float th=bz*str*.95,baseH=th*.45;
+  vec2 o=vec2(0.);
+  if(uStyle==0){
+   /* 模式 1（clear）：iOS 26 无遮挡通透模式，超椭圆 Snell 折射 */
+   float sh=snell(slope*.72,baseH+hc*th,1.5);
+   o=-n*sh;
+  }else{
+   /* 模式 2（regular）：iOS 26 有元素遮挡常规模式，外缘凸面折射 + 内部微缩 */
+   float lip=smoothstep(.15,.72,u);
+   float sh=snell(slope*.68*(1.-1.35*lip),baseH+hc*th,1.5);
+   o=-n*sh+q*(.09*str*smoothstep(.1,.8,u));
+  }
+  float om=length(o);
+  /* 物理色散：蓝光折射率 > 红光（R 弯折更小，B 弯折更大），仅在边缘折射带出现 */
+  if(uDisp>.001&&om>.35){
+   float br=uBlur*.8;
+   col=vec3(blur8(c+o*(1.-uDisp),br,tp).r,blur8(c+o,br,tp).g,blur8(c+o*(1.+uDisp),br,tp).b);
+  }else{
+   col=blur8(c+o,uBlur,tp);
+  }
+  col=sat(col,1.32);
+ }
+ /* iOS 26 质感层：自适应底色亮度 + Fresnel 边缘光泽 + 双侧方向性高光 + 跟手光斑 */
+ float lum=dot(col,vec3(.213,.715,.072));
+ float fresnel=pow(clamp(1.-u,0.,1.),2.6);
+ col=mix(col,vec3(1.),mix(.07,.02,lum));
+ col=mix(col,col*.86,smoothstep(.45,.95,lum)*fresnel*.45);
+ float ndl=dot(n,uLightDir);
+ float rimLine=exp(-max(-sd,0.)/1.35);
+ float rimGlow=exp(-max(-sd,0.)/max(bz*.32,5.));
+ float spec1=pow(max(ndl,0.),2.1);
+ float spec2=pow(max(-ndl,0.),2.5)*.48;
+ float dirRim=(spec1+spec2)*(.68*rimLine+.22*rimGlow)+.14*rimLine;
  vec2 l=q+h;
- float A=1.-(1.-.28*(1.-clamp(length(l-inf.yz)/156.,0.,1.)))*(1.-.22*(1.-clamp(length((l-vec2(h.x,0.))/(rc.zw*vec2(1.3,.7)))/.45,0.,1.)));
- float t=smoothstep(-.05,.05,abs(n.y)-abs(n.x));
- A=1.-(1.-A)*(1.-mix(.14,n.y<0.?.7:.04,t)*clamp((sd+1.)*uDpr+.5,0.,1.));
- float ip=clamp((-1.-sd)*uDpr+.5,0.,1.);
- A=1.-(1.-A)*(1.-ip*ins(q,h,rd,vec2(1.),0.,.5,.55))*(1.-ip*ins(q,h,rd,vec2(-1.),0.,.5,.12))
-   *(1.-ip*ins(q,h,rd,vec2(0.,10.),-8.,9.,.35))*(1.-ip*ins(q,h,rd,vec2(0.,-8.),-8.,8.,.18));
- return mix(col,vec3(1.),A);}
+ float ptr=clamp(1.-length(l-inf.yz)/165.,0.,1.);
+ float ptrGlow=ptr*ptr*(.18+.32*fresnel);
+ float topSheen=.10*(1.-clamp(length((l-vec2(h.x,0.))/(rc.zw*vec2(1.2,.65)))/.55,0.,1.))*fresnel;
+ float addLight=clamp(dirRim+ptrGlow+topSheen,0.,.92);
+ col=1.-(1.-col)*(1.-vec3(addLight));
+ return clamp(col,0.,1.);}
 void main(){
  vec2 c=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uDpr;vec3 col=vec3(0.);bool hit=false;
  for(int i=0;i<MAX;i++){
@@ -216,6 +292,10 @@ void main(){
     let renderer = null              // 'webgl' | 'css'
     let strength = +o.strength || 0
     let mode = o.mode
+    let style = o.style in STYLES ? o.style : 'clear'
+    let blurAmt = (o.blur != null && o.blur !== '') ? Math.max(0, +o.blur || 0) : STYLE_BLUR[style]
+    let dispAmt = Math.max(0, +o.dispersion || 0)
+    let lightAngle = isFinite(+o.lightAngle) ? +o.lightAngle : -135
     let dirty = true                 // 文字层需要重绘
     let needScan = true              // 需要重新扫描元素
     let raf = 0
@@ -348,7 +428,7 @@ void main(){
       gl.enableVertexAttribArray(ap)
       gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0)
 
-      ;['uRes', 'uDpr', 'uStrength', 'uBgOn', 'uVig', 'uMode', 'uCount', 'uPhase', 'uBgScale', 'uBgOff']
+      ;['uRes', 'uDpr', 'uStrength', 'uBgOn', 'uVig', 'uBlur', 'uDisp', 'uMode', 'uStyle', 'uCount', 'uPhase', 'uLightDir', 'uBgScale', 'uBgOff']
         .forEach(n => { U[n] = gl.getUniformLocation(prog, n) })
       U.rect = gl.getUniformLocation(prog, 'uRect[0]')
       U.info = gl.getUniformLocation(prog, 'uInfo[0]')
@@ -493,12 +573,17 @@ void main(){
         infos.set([radiusOf(el, b.width, b.height), m[0], m[1], el.hasAttribute('data-lg-top') ? 1 : 0], i * 4)
       })
       const t = ms / 1000
+      const rad = lightAngle * Math.PI / 180
       gl.uniform2f(U.uRes, canvas.width, canvas.height)
       gl.uniform1f(U.uDpr, D)
       gl.uniform1f(U.uStrength, strength)
+      gl.uniform1f(U.uBlur, blurAmt)
+      gl.uniform1f(U.uDisp, dispAmt)
       gl.uniform1i(U.uMode, MODES[mode] != null ? MODES[mode] : 2)
+      gl.uniform1i(U.uStyle, STYLES[style] != null ? STYLES[style] : 0)
       gl.uniform1i(U.uCount, list.length)
       gl.uniform3f(U.uPhase, reduceMotion ? 0 : bounce(t, 0), reduceMotion ? 0 : bounce(t, 8), reduceMotion ? 0 : bounce(t, 15))
+      gl.uniform2f(U.uLightDir, Math.cos(rad), Math.sin(rad))
       gl.uniform4fv(U.rect, rects)
       gl.uniform4fv(U.info, infos)
       gl.uniform1f(U.uBgOn, bgOn)
@@ -515,22 +600,62 @@ void main(){
     let bgEl = null, svgEl = null, defsEl = null, lensRO = null, scanTimer = 0, uid = 0
     const lensOK = /Chrome\/|Edg\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent)
     const filters = new Map()
-    const DISP = 0.02
 
-    function makeMap (w, h, r, bezel) {          // 画一张“位移贴图”：边缘按凸透镜曲线向内偏移
+    function snellJS (slope, h, ior) {
+      const inv = 1 / Math.sqrt(1 + slope * slope)
+      const s1 = slope * inv, c1 = inv
+      const s2 = Math.max(-0.98, Math.min(0.98, s1 / ior)), c2 = Math.sqrt(Math.max(1 - s2 * s2, 1e-4))
+      return h * (s1 * c2 - c1 * s2) / Math.max(c1 * c2 + s1 * s2, 1e-4)
+    }
+
+    function makeMap (w, h, r, bezel) {          // 画一张“位移贴图”：按 clear / regular / legacy 计算
       const k = mkCanvas(w, h), img = k.x.createImageData(w, h), d = img.data
       r = Math.min(r, w / 2, h / 2)
+      const st = STYLES[style] || 0
+      const maxRef = Math.max(1, bezel * 0.72)
       for (let j = 0; j < h; j++) {
         for (let i = 0; i < w; i++) {
-          const px = Math.abs(i + 0.5 - w / 2) - (w / 2 - r), py = Math.abs(j + 0.5 - h / 2) - (h / 2 - r)
-          const dist = Math.hypot(Math.max(px, 0), Math.max(py, 0)) + Math.min(Math.max(px, py), 0) - r
-          const u = Math.min(1, Math.max(0, -dist / bezel)), mag = 1 - Math.sqrt(1 - (1 - u) * (1 - u))
-          let nx, ny
-          if (px > 0 || py > 0) { nx = Math.sign(i + 0.5 - w / 2) * Math.max(px, 0); ny = Math.sign(j + 0.5 - h / 2) * Math.max(py, 0) }
-          else if (px > py) { nx = Math.sign(i + 0.5 - w / 2); ny = 0 }
-          else { nx = 0; ny = Math.sign(j + 0.5 - h / 2) }
-          const l = Math.hypot(nx, ny) || 1, p = (j * w + i) * 4
-          d[p] = 128 - (nx / l) * mag * 127; d[p + 1] = 128 - (ny / l) * mag * 127; d[p + 2] = 128; d[p + 3] = 255
+          const qx = i + 0.5 - w / 2, qy = j + 0.5 - h / 2
+          const ax = Math.abs(qx) - (w / 2 - r), ay = Math.abs(qy) - (h / 2 - r)
+          let dist, nx, ny
+          if (st === 2) {
+            dist = Math.hypot(Math.max(ax, 0), Math.max(ay, 0)) + Math.min(Math.max(ax, ay), 0) - r
+            if (ax > 0 || ay > 0) { nx = Math.sign(qx) * Math.max(ax, 0); ny = Math.sign(qy) * Math.max(ay, 0) }
+            else if (ax > ay) { nx = Math.sign(qx); ny = 0 } else { nx = 0; ny = Math.sign(qy) }
+          } else if (ax > 0 && ay > 0) {
+            const a2x = ax * ax, a2y = ay * ay
+            dist = Math.sqrt(Math.sqrt(a2x * a2x + a2y * a2y)) - r
+            nx = Math.sign(qx) * ax * a2x; ny = Math.sign(qy) * ay * a2y
+          } else {
+            dist = Math.max(ax, ay) - r
+            if (ax > ay) { nx = Math.sign(qx); ny = 0 } else { nx = 0; ny = Math.sign(qy) }
+          }
+          const l = Math.hypot(nx, ny) || 1
+          const ux = nx / l, uy = ny / l
+          const u = Math.min(1, Math.max(0, -dist / bezel))
+          const t1 = 1 - u, t2 = t1 * t1, t4 = t2 * t2
+          const hc = Math.sqrt(Math.sqrt(Math.max(1 - t4, 1e-5)))
+          const slope = Math.min((t2 * t1) / Math.max(hc * hc * hc, 0.08), 5)
+          const th = bezel * 0.95, baseH = th * 0.45
+          let ox = 0, oy = 0
+          if (st === 0) {
+            const sh = snellJS(slope * 0.72, baseH + hc * th, 1.5)
+            ox = -ux * sh; oy = -uy * sh
+          } else if (st === 1) {
+            const lip = u <= 0.15 ? 0 : u >= 0.72 ? 1 : (u - 0.15) / 0.57
+            const sLip = lip * lip * (3 - 2 * lip)
+            const sh = snellJS(slope * 0.68 * (1 - 1.35 * sLip), baseH + hc * th, 1.5)
+            const cIn = u <= 0.1 ? 0 : u >= 0.8 ? 1 : (u - 0.1) / 0.7
+            ox = -ux * sh + qx * 0.09 * cIn * cIn * (3 - 2 * cIn)
+            oy = -uy * sh + qy * 0.09 * cIn * cIn * (3 - 2 * cIn)
+          } else {
+            const mag = 1 - Math.sqrt(1 - t2)
+            ox = -ux * mag * maxRef; oy = -uy * mag * maxRef
+          }
+          const p = (j * w + i) * 4
+          d[p] = Math.max(0, Math.min(255, 128 + (ox / maxRef) * 127))
+          d[p + 1] = Math.max(0, Math.min(255, 128 + (oy / maxRef) * 127))
+          d[p + 2] = 128; d[p + 3] = 255
         }
       }
       k.x.putImageData(img, 0, 0)
@@ -562,16 +687,18 @@ void main(){
       const w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight)
       if (!w || !h) return
       const r = Math.min(radiusOf(el, w, h), w / 2, h / 2)
-      const bezel = Math.max(10, Math.min(r * 1.1, Math.min(w, h) / 2.2))
+      const bezel = Math.max(10, Math.min(r * 1.05, Math.min(w, h) / 2.3))
       rec.img.setAttribute('width', w); rec.img.setAttribute('height', h)
       rec.img.setAttribute('href', makeMap(w, h, r, bezel))
       setScale(rec)
     }
 
     function setScale (rec) {
-      rec.d[0].setAttribute('scale', strength * (1 + DISP))
-      rec.d[1].setAttribute('scale', strength)
-      rec.d[2].setAttribute('scale', strength * (1 - DISP))
+      /* 物理色散：红光弯折更小，蓝光弯折更大 */
+      const sc = strength * 0.55
+      rec.d[0].setAttribute('scale', sc * (1 - dispAmt))
+      rec.d[1].setAttribute('scale', sc)
+      rec.d[2].setAttribute('scale', sc * (1 + dispAmt))
     }
 
     function scanCss () {
@@ -661,11 +788,25 @@ void main(){
       get renderer () { return renderer },       // 'webgl' | 'css'
       get canvas () { return canvas },
       get strength () { return strength },
+      get style () { return style },
+      get blur () { return blurAmt },
       setStrength (v) {
         strength = +v || 0; dirty = true
         if (renderer === 'css') filters.forEach(setScale)
       },
       setMode (m) { if (m in MODES) mode = m },
+      setStyle (s, customBlur) {
+        if (!(s in STYLES)) return
+        style = s
+        blurAmt = customBlur != null ? Math.max(0, +customBlur || 0) : STYLE_BLUR[s]
+        if (renderer === 'css') filters.forEach((r, el) => refreshFilter(el))
+      },
+      setBlur (v) { blurAmt = Math.max(0, +v || 0) },
+      setDispersion (v) {
+        dispAmt = Math.max(0, +v || 0)
+        if (renderer === 'css') filters.forEach(setScale)
+      },
+      setLightAngle (deg) { if (isFinite(+deg)) lightAngle = +deg },
       setBackground (b) { bgSpec = normBg(b); applyBg() },
       refresh () {
         needScan = true; dirty = true
@@ -699,8 +840,12 @@ void main(){
     if (d.glass) cfg.glass = d.glass
     if (d.text) cfg.text = d.text
     if (d.background) cfg.background = d.background
+    if (d.style) cfg.style = d.style
     if (d.strength) cfg.strength = +d.strength
     if (d.mode) cfg.mode = d.mode
+    if (d.blur != null && d.blur !== '') cfg.blur = +d.blur
+    if (d.dispersion) cfg.dispersion = +d.dispersion
+    if (d.lightAngle) cfg.lightAngle = +d.lightAngle
     if (d.vignette) cfg.vignette = +d.vignette
     if (d.liveText === 'true') cfg.liveText = true
     const go = () => init(cfg)

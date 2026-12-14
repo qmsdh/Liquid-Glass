@@ -47,9 +47,15 @@ h1{margin:0 0 18px;text-align:center;font-size:clamp(2rem,6.2vw,3.2rem);letter-s
 .card p{margin:0;font-size:.8rem;line-height:1.6;color:rgba(255,255,255,.75)}
 .ip{font:600 1.25rem ui-monospace,Menlo,monospace;margin:8px 0}
 .actions{display:flex;flex-direction:column;align-items:center;gap:18px;width:100%}
-.ctrl{--r:24px;padding:20px 22px;margin:0;width:100%;max-width:460px;font-size:.85rem}
+.ctrl{--r:24px;padding:18px 22px;margin:0;width:100%;max-width:520px;font-size:.85rem;display:grid;gap:12px}
 .ctrl label{display:flex;align-items:center;gap:12px}
+.ctrl label>span:first-child{min-width:4.5em;color:rgba(255,255,255,.82)}
 .ctrl input{flex:1;accent-color:#fff}
+.prof-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;width:100%;max-width:560px}
+.prof-btn{all:unset;cursor:pointer;padding:8px 14px;border-radius:999px;font-size:.78rem;font-weight:600;
+ color:rgba(255,255,255,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);transition:background .2s,color .2s,border-color .2s}
+.prof-btn:hover{background:rgba(255,255,255,.16);color:#fff}
+.prof-btn.active{background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.55);color:#fff}
 .btn{all:unset;cursor:pointer;display:block;margin:0;width:fit-content;--r:999px;padding:14px 34px;font-weight:700;position:relative;box-shadow:0 18px 40px rgba(0,0,0,.35)}
 .btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
 #hero{position:fixed;left:50%;top:30vh;width:clamp(170px,34vw,320px);height:clamp(96px,17vw,150px);margin-left:calc(clamp(170px,34vw,320px)/-2);--r:46px;z-index:40;cursor:grab;touch-action:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:clamp(.9rem,2.2vw,1.05rem);text-shadow:0 1px 8px rgba(0,0,0,.35);user-select:none}
@@ -93,8 +99,8 @@ h1{margin:0 0 18px;text-align:center;font-size:clamp(2rem,6.2vw,3.2rem);letter-s
 <div class="wrap">
  <header class="intro">
   <h1 class="gx">液态玻璃 · Liquid Glass</h1>
-  <p class="sub gx">纯 WebGL 片元着色器实现的液态玻璃：圆角边缘折射、RGB 色散、方向性高光与多层内阴影全部逐像素实时计算，不依赖 backdrop-filter，Safari 与 Firefox 同样完整。拖动中间的玻璃，或者滚动页面，看看边缘是怎样折射背后的内容的。</p>
-  <div class="tags"><span class="gx">WebGL 着色器</span><span class="gx">实时折射</span><span class="gx">RGB 色散</span><span class="gx">可拖拽</span></div>
+  <p class="sub gx">升级为 iOS 26 物理光学模型：连续曲率超椭圆（Squircle）、斯涅尔（Snell）折射、正确方向 RGB 色散（蓝光 > 红光）、轻微光学磨砂与双侧方向性高光。拖动中间的玻璃，并切换下方剖面实时对比效果。</p>
+  <div class="tags"><span class="gx">Squircle 超椭圆</span><span class="gx">Snell 折射</span><span class="gx">物理色散</span><span class="gx">双侧高光</span></div>
  </header>
 
  <section class="stage">
@@ -106,15 +112,23 @@ h1{margin:0 0 18px;text-align:center;font-size:clamp(2rem,6.2vw,3.2rem);letter-s
  </section>
 
  <div class="actions">
-  <div class="g ctrl gx"><label>折射强度 <input id="amt" type="range" min="0" max="160" value="90" aria-label="折射强度"><span id="amtv">90</span></label></div>
+  <div class="prof-bar" id="profBar">
+   <button class="prof-btn active" type="button" data-prof="0" data-blur="0">iOS 通透模式 (无遮挡 · Clear)</button>
+   <button class="prof-btn" type="button" data-prof="1" data-blur="2.5">iOS 常规模式 (有遮挡磨砂 · Regular)</button>
+   <button class="prof-btn" type="button" data-prof="2" data-blur="0">旧版经典 (Legacy)</button>
+  </div>
+  <div class="g ctrl gx">
+   <label><span>折射强度</span><input id="amt" type="range" min="0" max="160" value="90" aria-label="折射强度"><span id="amtv">90</span></label>
+   <label><span>模糊程度</span><input id="blr" type="range" min="0" max="10" step="0.5" value="0" aria-label="模糊程度"><span id="blrv">0</span></label>
+  </div>
   <button class="g btn gx" onclick="alert('按钮也是同一套玻璃')">开始检测</button>
  </div>
 
  <div class="grid">
   <div class="g card gx"><b>IPv4地址</b><div class="ip">1.1.1.1</div><p>卡片大小不同，折射区域按各自尺寸实时计算。</p></div>
-  <div class="g card gx" style="--r:40px"><b>圆角可变</b><p>折射带沿着圆角矩形的边缘走，圆角越大，弯曲越明显。</p></div>
-  <div class="g card gx" style="--r:14px"><b>小圆角</b><p>边缘折射比纯噪声更像真实的厚玻璃。</p></div>
-  <div class="g card gx"><b>全平台 WebGL</b><p>不再依赖 backdrop-filter:url()，Safari / Firefox 也有完整折射。</p></div>
+  <div class="g card gx" style="--r:40px"><b>超椭圆圆角</b><p>采用 L4 连续曲率超椭圆（Squircle），直线到圆角过渡无折痕。</p></div>
+  <div class="g card gx" style="--r:14px"><b>物理 Snell 折射</b><p>边缘弯折受物理折射角约束，不会过度回折撕裂文字。</p></div>
+  <div class="g card gx"><b>双侧方向性高光</b><p>左上方迎光主高光 + 右下方内反射副高光，自动适配背景明暗。</p></div>
  </div>
 </div>
 
@@ -124,16 +138,31 @@ h1{margin:0 0 18px;text-align:center;font-size:clamp(2rem,6.2vw,3.2rem);letter-s
 <script>
 const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
 const FS=`precision highp float;
-uniform vec2 R;uniform float D,S;uniform int M,N;uniform vec3 e;
+uniform vec2 R;uniform float D,S,BL;uniform int M,PR,N;uniform vec3 e;
 uniform sampler2D B,G,P;uniform vec4 gr[12];uniform vec3 gi[12];
 uniform float bgOn;uniform vec2 bgS,bgO;
-float sdb(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return min(max(q.x,q.y),0.)+length(max(q,0.))-r;}
-float ph(float z){return 1./(1.+exp(-1.702*z));}
+/* iOS 连续曲率超椭圆（L4）与旧版圆角矩形（PR==2） */
+float sdb(vec2 p,vec2 b,float r){
+ vec2 q=abs(p)-b+r;
+ if(PR==2)return min(max(q.x,q.y),0.)+length(max(q,0.))-r;
+ if(q.x>0.&&q.y>0.){vec2 v2=q*q;return sqrt(sqrt(v2.x*v2.x+v2.y*v2.y))-r;}
+ return max(q.x,q.y)-r;}
+vec2 sdn(vec2 p,vec2 b,float r){
+ vec2 q=abs(p)-b+r;
+ if(PR==2)return (q.x>0.||q.y>0.)?sign(p)*normalize(max(q,0.)+1e-6):(q.x>q.y?vec2(sign(p.x),0.):vec2(0.,sign(p.y)));
+ if(q.x>0.&&q.y>0.){vec2 g=q*q*q;return sign(p)*normalize(g+1e-6);}
+ return q.x>q.y?vec2(sign(p.x),0.):vec2(0.,sign(p.y));}
+float ph(float z){return 1./(1.+exp(-1.702*clamp(z,-12.,12.)));}
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+1.),f.x),f.y);}
 vec3 sat(vec3 c,float s){return clamp(mix(vec3(dot(c,vec3(.213,.715,.072))),c,s),0.,1.);}
 float ins(vec2 q,vec2 h,float rd,vec2 o,float sp,float sg,float al){return al*ph(sdb(q-o,h-1.-sp,max(rd-1.-sp,0.))/sg);}
-/* 背景：自定义背景图 / 网格 + 三个漂浮光斑（与原 CSS 同参数） */
+float snell(float slope,float h,float ior){
+ float inv=inversesqrt(1.+slope*slope);
+ float s1=slope*inv,c1=inv;
+ float s2=clamp(s1/ior,-.98,.98),c2=sqrt(max(1.-s2*s2,1e-4));
+ return h*(s1*c2-c1*s2)/max(c1*c2+s1*s2,1e-4);}
+/* 背景：自定义背景图 / 网格 + 三个漂浮光斑 */
 vec3 bg(vec2 c){
  vec2 W=R/D;
  if(bgOn>.5){vec2 d=c/W-.5;return texture2D(P,(c-bgO)*bgS).rgb*(1.-.45*dot(d,d));}
@@ -147,37 +176,77 @@ vec3 bg(vec2 c){
 /* 场景 = 背景 + 页面文字(B) + 其他玻璃里的文字(G) */
 vec3 sc(vec2 c,bool g){vec3 o=bg(c);vec4 t=texture2D(B,c*D/R);o=o*(1.-t.a)+t.rgb;
  if(g){t=texture2D(G,c*D/R);o=o*(1.-t.a)+t.rgb;}return o;}
-vec3 blur(vec2 c,float s,bool g){vec3 a=vec3(0.);
- for(int i=0;i<16;i++){float f=float(i)+.5,r=s*1.6*sqrt(f/16.),t=f*2.4;a+=sc(c+r*vec2(cos(t),sin(t)),g);}return a/16.;}
+vec3 blur8(vec2 c,float s,bool g){
+ if(s<=.15)return sc(c,g);
+ vec3 a=vec3(0.);
+ for(int i=0;i<8;i++){float f=float(i)+.5,r=s*sqrt(f/8.),t=f*2.39996;a+=sc(c+r*vec2(cos(t),sin(t)),g);}
+ return a/8.;}
 vec3 shade(vec4 rc,vec3 inf,bool tp,vec2 c){
  vec2 h=rc.zw*.5,q=c-rc.xy-h;float rd=min(inf.x,min(h.x,h.y)),sd=sdb(q,h,rd);
- vec2 a=abs(q)-h+rd;
- vec2 n=(a.x>0.||a.y>0.)?sign(q)*normalize(max(a,0.)):(a.x>a.y?vec2(sign(q.x),0.):vec2(0.,sign(q.y)));
+ vec2 n=sdn(q,h,rd);
+ float bz=max(10.,min(rd*1.05,min(rc.z,rc.w)/2.3));
+ float u=clamp(-sd/bz,0.,1.);
+ if(PR==2){
+  /* 模式 3（Legacy）：旧版经典算法，同样支持自定义模糊 */
+  float bz0=max(10.,min(rd*1.1,min(rc.z,rc.w)/2.2)),u0=clamp(-sd/bz0,0.,1.),mg=1.-sqrt(1.-(1.-u0)*(1.-u0));
+  vec2 o=-n*mg*S*.498;
+  vec3 col=vec3(blur8(c+o*1.02,BL,tp).r,blur8(c+o,BL,tp).g,blur8(c+o*.98,BL,tp).b);
+  col=min(sat(col,1.6)*1.1,1.);
+  vec2 l=q+h;
+  float A=1.-(1.-.28*(1.-clamp(length(l-inf.yz)/156.,0.,1.)))*(1.-.22*(1.-clamp(length((l-vec2(h.x,0.))/(rc.zw*vec2(1.3,.7)))/.45,0.,1.)));
+  float t=smoothstep(-.05,.05,abs(n.y)-abs(n.x));
+  A=1.-(1.-A)*(1.-mix(.14,n.y<0.?.7:.04,t)*clamp((sd+1.)*D+.5,0.,1.));
+  float ip=clamp((-1.-sd)*D+.5,0.,1.);
+  A=1.-(1.-A)*(1.-ip*ins(q,h,rd,vec2(1.),0.,.5,.55))*(1.-ip*ins(q,h,rd,vec2(-1.),0.,.5,.12))
+    *(1.-ip*ins(q,h,rd,vec2(0.,10.),-8.,9.,.35))*(1.-ip*ins(q,h,rd,vec2(0.,-8.),-8.,8.,.18));
+  return mix(col,vec3(1.),A);
+ }
+ float t1=1.-u,t2=t1*t1,t4=t2*t2;
+ float hc=sqrt(sqrt(max(1.-t4,1e-5)));
+ float slope=min((t2*t1)/max(hc*hc*hc,.08),5.);
+ float str=S/90.,th=bz*str*.95,baseH=th*.45;
+ vec2 o=vec2(0.);
+ if(PR==0){
+  /* 模式 1（Clear）：iOS 无元素遮挡通透模式 */
+  o=-n*snell(slope*.72,baseH+hc*th,1.5);
+ }else{
+  /* 模式 2（Regular）：iOS 有元素遮挡常规模式（带轻微磨砂与内部微缩） */
+  float lip=smoothstep(.15,.72,u);
+  o=-n*snell(slope*.68*(1.-1.35*lip),baseH+hc*th,1.5)+q*(.09*str*smoothstep(.1,.8,u));
+ }
  vec3 col;
- if(M==0)col=sat(blur(c,24.,tp),1.8);
- else if(M==1){vec2 l=(c-rc.xy)*vec2(.005,.01);col=sat(blur(c+15.*(vec2(vn(l+3.),vn(l+9.))-.5),4.,tp),1.6);}
- else{
-  float bz=max(10.,min(rd*1.1,min(rc.z,rc.w)/2.2)),u=clamp(-sd/bz,0.,1.),mg=1.-sqrt(1.-(1.-u)*(1.-u));
-  vec2 o=-n*mg*S*.498;                       /* 凸透镜剖面：边缘最强，向内取样 */
-  col=vec3(sc(c+o*1.02,tp).r,sc(c+o,tp).g,sc(c+o*.98,tp).b);   /* RGB 色散 */
-  col=min(sat(col,1.6)*1.1,1.);}
- /* 质感层：鼠标高光 + 顶部高光 + 1px 渐变边框 + 四层内阴影（全是白色叠加） */
+ float om=length(o);
+ if(om>.35){
+  float br=BL*.8;
+  col=vec3(blur8(c+o*.96,br,tp).r,blur8(c+o,br,tp).g,blur8(c+o*1.04,br,tp).b);
+ }else{
+  col=blur8(c+o,BL,tp);
+ }
+ col=sat(col,1.32);
+ float lum=dot(col,vec3(.213,.715,.072));
+ float fresnel=pow(clamp(1.-u,0.,1.),2.6);
+ col=mix(col,vec3(1.),mix(.07,.02,lum));
+ col=mix(col,col*.86,smoothstep(.45,.95,lum)*fresnel*.45);
+ vec2 ldir=vec2(-.7071,-.7071);
+ float ndl=dot(n,ldir);
+ float rimLine=exp(-max(-sd,0.)/1.35);
+ float rimGlow=exp(-max(-sd,0.)/max(bz*.32,5.));
+ float dirRim=(pow(max(ndl,0.),2.1)+pow(max(-ndl,0.),2.5)*.48)*(.68*rimLine+.22*rimGlow)+.14*rimLine;
  vec2 l=q+h;
- float A=1.-(1.-.28*(1.-clamp(length(l-inf.yz)/156.,0.,1.)))*(1.-.22*(1.-clamp(length((l-vec2(h.x,0.))/(rc.zw*vec2(1.3,.7)))/.45,0.,1.)));
- float t=smoothstep(-.05,.05,abs(n.y)-abs(n.x));
- A=1.-(1.-A)*(1.-mix(.14,n.y<0.?.7:.04,t)*clamp((sd+1.)*D+.5,0.,1.));
- float ip=clamp((-1.-sd)*D+.5,0.,1.);
- A=1.-(1.-A)*(1.-ip*ins(q,h,rd,vec2(1.),0.,.5,.55))*(1.-ip*ins(q,h,rd,vec2(-1.),0.,.5,.12))
-   *(1.-ip*ins(q,h,rd,vec2(0.,10.),-8.,9.,.35))*(1.-ip*ins(q,h,rd,vec2(0.,-8.),-8.,8.,.18));
- return mix(col,vec3(1.),A);}
+ float ptr=clamp(1.-length(l-inf.yz)/165.,0.,1.);
+ float ptrGlow=ptr*ptr*(.18+.32*fresnel);
+ float topSheen=.10*(1.-clamp(length((l-vec2(h.x,0.))/(rc.zw*vec2(1.2,.65)))/.55,0.,1.))*fresnel;
+ float addLight=clamp(dirRim+ptrGlow+topSheen,0.,.92);
+ col=1.-(1.-col)*(1.-vec3(addLight));
+ return clamp(col,0.,1.);}
 void main(){
  vec2 c=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y)/D;vec3 col=vec3(0.);bool hit=false;
  for(int i=0;i<12;i++){
   if(i>=N)break;
   vec4 r=gr[i];vec2 h=r.zw*.5;float rd=min(gi[i].x,min(h.x,h.y)),sd=sdb(c-r.xy-h,h,rd);
   if(sd<.5/D){
-   col=shade(r,gi[i],i<1,c);                       /* 拖动玻璃在最上层：能折射所有内容 */
-   if(i>=1){vec4 t=texture2D(G,c*D/R);col=col*(1.-t.a)+t.rgb;}  /* 其余玻璃自身文字清晰叠在上面 */
+   col=shade(r,gi[i],i<1,c);
+   if(i>=1){vec4 t=texture2D(G,c*D/R);col=col*(1.-t.a)+t.rgb;}
    float cv=clamp(.5-sd*D,0.,1.);if(cv<1.)col=mix(sc(c,true),col,cv);
    hit=true;break;}
  }
@@ -195,10 +264,20 @@ const ua=navigator.userAgent,lensOK=/Chrome\/|Edg\//.test(ua)&&!/CriOS|FxiOS|Edg
 const engine=lensOK?'Chromium 内核 (Blink)':/Firefox/.test(ua)?'Gecko (Firefox)':/Safari|CriOS|FxiOS|EdgiOS/.test(ua)?'WebKit (Safari / iOS 浏览器)':'未知内核';
 
 const hero=document.getElementById('hero'),amt=document.getElementById('amt'),amtv=document.getElementById('amtv');
-let mode=2,strength=90,D=1,dirty=true;
+const blr=document.getElementById('blr'),blrv=document.getElementById('blrv');
+let mode=2,profile=0,strength=90,blurVal=0,D=1,dirty=true;
 document.body.dataset.glass='high';   /* 只保留极客档 */
 
 amt.oninput=()=>{strength=+amt.value;amtv.textContent=strength;dirty=true;if(!ok)items.forEach(setScale)};
+blr.oninput=()=>{blurVal=+blr.value;blrv.textContent=blurVal;dirty=true};
+document.getElementById('profBar').addEventListener('click',e=>{
+ const btn=e.target.closest('.prof-btn');if(!btn)return;
+ profile=+btn.dataset.prof;
+ blurVal=+btn.dataset.blur;
+ blr.value=blurVal;blrv.textContent=blurVal;dirty=true;
+ document.querySelectorAll('.prof-btn').forEach(b=>b.classList.toggle('active',b===btn));
+ if(!ok)items.forEach((rec,el)=>refresh(el));
+});
 
 /* 拖动玻璃 */
 let dx,dy,drag=false;
@@ -296,10 +375,13 @@ if(ok){
      rg.setStart(n,i);rg.setEnd(n,i+1);const b=rg.getClientRects()[0];if(b)x.fillText(s[i],b.left,b.top+asc);
     }}});
   if(L===LB)paintEditor(x);   /* 编辑器整块由画布绘制，才能被玻璃折射 */
-  if(slider){ /* 原生滑块不能被折射：用画布重画一个 */
-   const r=amt.getBoundingClientRect(),x0=r.left+8,x1=r.right-8,y=r.top+r.height/2,xv=x0+(x1-x0)*amt.value/amt.max;
-   x.fillStyle='rgba(255,255,255,.35)';x.fillRect(x0,y-2,x1-x0,4);x.fillStyle='#fff';x.fillRect(x0,y-2,xv-x0,4);
-   x.beginPath();x.arc(xv,y,8,0,7);x.fill();}
+  if(slider){ /* 原生滑块不能被折射：用画布重画 */
+   [amt,blr].forEach(inp=>{
+    const r=inp.getBoundingClientRect(),x0=r.left+8,x1=r.right-8,y=r.top+r.height/2,xv=x0+(x1-x0)*(+inp.value)/(+inp.max);
+    x.fillStyle='rgba(255,255,255,.35)';x.fillRect(x0,y-2,x1-x0,4);x.fillStyle='#fff';x.fillRect(x0,y-2,xv-x0,4);
+    x.beginPath();x.arc(xv,y,8,0,7);x.fill();
+   });
+  }
   gl.activeTexture(gl.TEXTURE0+(L===LB?0:1));gl.bindTexture(gl.TEXTURE_2D,L.t);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,L.c);
@@ -316,7 +398,7 @@ if(ok){
   const b=g.getBoundingClientRect();g._m=[e.clientX-b.left,e.clientY-b.top]});
 
  const bp=(t,d)=>{let x=((t+d)/22)%2;if(x>1)x=2-x;return x*x*(3-2*x)};   /* 22s 往返 ease-in-out */
- const uR=U('R'),uD=U('D'),uS=U('S'),uM=U('M'),uN=U('N'),uE=U('e'),uGR=U('gr[0]'),uGI=U('gi[0]');
+ const uR=U('R'),uD=U('D'),uS=U('S'),uBL=U('BL'),uM=U('M'),uPR=U('PR'),uN=U('N'),uE=U('e'),uGR=U('gr[0]'),uGI=U('gi[0]');
  const uBgOn=U('bgOn'),uBgS=U('bgS'),uBgO=U('bgO');
  function frame(ms){
   if(dirty){paint(LB,'h1,.sub,.tags span,.note',false);paint(LG,SEL,true);dirty=false}
@@ -324,7 +406,7 @@ if(ok){
   gs.forEach((el,i)=>{const b=el.getBoundingClientRect(),w=b.width,h=b.height;
    const r=parseFloat(getComputedStyle(el).getPropertyValue('--r'))||28,m=el._m||[w*.3,0];
    gr.set([b.left,b.top,w,h],i*4);gi.set([r,m[0],m[1]],i*3)});
-  gl.uniform2f(uR,cv.width,cv.height);gl.uniform1f(uD,D);gl.uniform1f(uS,strength);gl.uniform1i(uM,mode);
+  gl.uniform2f(uR,cv.width,cv.height);gl.uniform1f(uD,D);gl.uniform1f(uS,strength);gl.uniform1f(uBL,blurVal);gl.uniform1i(uM,mode);gl.uniform1i(uPR,profile);
   gl.uniform1i(uN,Math.min(gs.length,12));gl.uniform3f(uE,rm?0:bp(t,0),rm?0:bp(t,8),rm?0:bp(t,15));
   gl.uniform4fv(uGR,gr);gl.uniform3fv(uGI,gi);
   gl.uniform1f(uBgOn,bgOn);gl.uniform2f(uBgS,bgSX,bgSY);gl.uniform2f(uBgO,bgOX,bgOY);
@@ -332,20 +414,26 @@ if(ok){
  requestAnimationFrame(frame);
 }
 
-/* ===== 原版 CSS/SVG 折射（WebGL 不可用时） ===== */
-const items=new Map(),NS='http://www.w3.org/2000/svg',defs=document.getElementById('defs'),DISP=.02;
+/* ===== CSS/SVG 折射降级（WebGL 不可用时） ===== */
+const items=new Map(),NS='http://www.w3.org/2000/svg',defs=document.getElementById('defs'),DISP=.04;
+function snellJS(slope,h,ior){const inv=1/Math.sqrt(1+slope*slope),s1=slope*inv,c1=inv,s2=Math.max(-.98,Math.min(.98,s1/ior)),c2=Math.sqrt(Math.max(1-s2*s2,1e-4));return h*(s1*c2-c1*s2)/Math.max(c1*c2+s1*s2,1e-4)}
 function makeMap(w,h,r,bezel){
  const c=document.createElement('canvas');c.width=w;c.height=h;
  const x=c.getContext('2d'),img=x.createImageData(w,h),d=img.data;r=Math.min(r,w/2,h/2);
+ const maxRef=Math.max(1,bezel*.72);
  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-  const px=Math.abs(i+.5-w/2)-(w/2-r),py=Math.abs(j+.5-h/2)-(h/2-r);
-  const dist=Math.hypot(Math.max(px,0),Math.max(py,0))+Math.min(Math.max(px,py),0)-r;
-  const u=Math.min(1,Math.max(0,-dist/bezel)),mag=1-Math.sqrt(1-(1-u)*(1-u));
-  let nx,ny;
-  if(px>0||py>0){nx=Math.sign(i+.5-w/2)*Math.max(px,0);ny=Math.sign(j+.5-h/2)*Math.max(py,0)}
-  else if(px>py){nx=Math.sign(i+.5-w/2);ny=0}else{nx=0;ny=Math.sign(j+.5-h/2)}
-  const l=Math.hypot(nx,ny)||1,k=(j*w+i)*4;
-  d[k]=128-(nx/l)*mag*127;d[k+1]=128-(ny/l)*mag*127;d[k+2]=128;d[k+3]=255;}
+  const qx=i+.5-w/2,qy=j+.5-h/2,ax=Math.abs(qx)-(w/2-r),ay=Math.abs(qy)-(h/2-r);
+  let dist,nx,ny;
+  if(ax>0&&ay>0){const a2x=ax*ax,a2y=ay*ay;dist=Math.sqrt(Math.sqrt(a2x*a2x+a2y*a2y))-r;nx=Math.sign(qx)*ax*a2x;ny=Math.sign(qy)*ay*a2y}
+  else{dist=Math.max(ax,ay)-r;if(ax>ay){nx=Math.sign(qx);ny=0}else{nx=0;ny=Math.sign(qy)}}
+  const l=Math.hypot(nx,ny)||1,ux=nx/l,uy=ny/l,u=Math.min(1,Math.max(0,-dist/bezel));
+  const t1=1-u,t2=t1*t1,t4=t2*t2,hc=Math.sqrt(Math.sqrt(Math.max(1-t4,1e-5))),slope=Math.min((t2*t1)/Math.max(hc*hc*hc,.08),5);
+  const th=bezel*.95,baseH=th*.45;let ox=0,oy=0;
+  if(profile===2){const mag=1-Math.sqrt(1-t2);ox=-ux*mag*maxRef;oy=-uy*mag*maxRef}
+  else if(profile===0){const sh=snellJS(slope*.72,baseH+hc*th,1.5);ox=-ux*sh;oy=-uy*sh}
+  else{const lp=u<=.15?0:u>=.72?1:(u-.15)/.57,sl=lp*lp*(3-2*lp),sh=snellJS(slope*.68*(1-1.35*sl),baseH+hc*th,1.5),ci=u<=.1?0:u>=.8?1:(u-.1)/.7;ox=-ux*sh+qx*.09*ci*ci*(3-2*ci);oy=-uy*sh+qy*.09*ci*ci*(3-2*ci)}
+  const k=(j*w+i)*4;
+  d[k]=Math.max(0,Math.min(255,128+(ox/maxRef)*127));d[k+1]=Math.max(0,Math.min(255,128+(oy/maxRef)*127));d[k+2]=128;d[k+3]=255;}
  x.putImageData(img,0,0);return c.toDataURL();}
 const ch=m=>`<feColorMatrix in="${m[0]}" type="matrix" values="${m[1]}" result="${m[2]}"/>`;
 function build(el,id){
@@ -361,7 +449,7 @@ function build(el,id){
  defs.appendChild(f);
  items.set(el,{img:f.querySelector('feImage'),d:[...f.querySelectorAll('feDisplacementMap')]});
  el.style.setProperty('--lens',`url(#lens-${id})`);}
-function setScale(rec){const s=strength;rec.d[0].setAttribute('scale',s*(1+DISP));rec.d[1].setAttribute('scale',s);rec.d[2].setAttribute('scale',s*(1-DISP))}
+function setScale(rec){const s=strength*.55;rec.d[0].setAttribute('scale',s*(1-DISP));rec.d[1].setAttribute('scale',s);rec.d[2].setAttribute('scale',s*(1+DISP))}
 function refresh(el){
  const rec=items.get(el);if(!rec)return;
  const w=Math.round(el.offsetWidth),h=Math.round(el.offsetHeight);if(!w||!h)return;
